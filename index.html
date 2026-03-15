@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Perasmian Penutupan Program Ihya Ramadan SK Bidor 2026</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            background-image: radial-gradient(#e5e7eb 1px, transparent 1px);
+            background-size: 20px 20px;
+            touch-action: none; /* Menghalang scroll masa tarik kepingan di mobile */
+            overflow: hidden;
+        }
+        
+        /* Bekas Kanvas */
+        #canvas-container {
+            width: 100%;
+            height: calc(100vh - 220px); /* Baki ruang selepas header/kawalan */
+            min-height: 400px;
+            position: relative;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            cursor: grab;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        /* Fallback Skrin Penuh jika disekat oleh pelayar */
+        body.pseudo-fullscreen > div:first-of-type {
+            display: none !important;
+        }
+        body.pseudo-fullscreen #canvas-container {
+            height: 100vh !important;
+            min-height: 100vh !important;
+        }
+
+        /* Kawalan Skrin Penuh (Disembunyikan secara lalai) */
+        #fs-controls {
+            display: none;
+        }
+        /* Paparkan apabila Skrin Penuh diaktifkan */
+        body.pseudo-fullscreen #fs-controls,
+        :fullscreen #fs-controls,
+        :-webkit-full-screen #fs-controls {
+            display: flex !important;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col text-gray-800">
+
+    <!-- Header & Kawalan -->
+    <div class="bg-white shadow-md z-10 flex-shrink-0">
+        <header class="bg-gradient-to-r from-blue-600 to-indigo-700 p-4 text-center text-white">
+            <h1 class="text-xl sm:text-2xl font-bold uppercase tracking-wide">Perasmian Penutupan Program Ihya Ramadan SK Bidor 2026</h1>
+        </header>
+
+        <div class="p-4 bg-gray-50 border-b border-gray-200 flex flex-wrap gap-4 justify-between items-center">
+            
+            <div class="flex items-center gap-3">
+                <select id="difficulty" class="bg-white border border-gray-300 rounded-md py-2 px-3 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm" onchange="syncDifficulty(this.value)">
+                    <option value="mudah">Mudah (3x3)</option>
+                    <option value="sederhana" selected>Sederhana (4x3)</option>
+                    <option value="sukar">Sukar (5x4)</option>
+                </select>
+
+                <!-- Input Muat Naik Gambar Tersembunyi -->
+                <input type="file" id="image-upload" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                <!-- Butang untuk trigger input -->
+                <label for="image-upload" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-md transition-colors shadow-sm text-sm cursor-pointer flex items-center gap-2">
+                    <span>🖼️</span> Muat Naik
+                </label>
+            </div>
+
+            <div class="flex items-center gap-4 text-center">
+                <div class="bg-white px-3 py-1 rounded-lg border border-gray-200 shadow-sm">
+                    <span class="block text-[10px] text-gray-500 uppercase font-semibold">Siap</span>
+                    <span id="progress-display" class="font-mono font-bold text-base text-gray-800">0 / 12</span>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button onclick="toggleFullScreen()" id="fs-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2 px-4 rounded-md transition-colors shadow-sm text-sm">
+                    🔲 Skrin Penuh
+                </button>
+                <button onmousedown="startPeek()" onmouseup="stopPeek()" onmouseleave="stopPeek()" ontouchstart="startPeek()" ontouchend="stopPeek()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded-md transition-colors shadow-sm text-sm">
+                    👀 Intai
+                </button>
+                <button onclick="initGame()" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md transition-colors shadow-sm text-sm">
+                    🔄 Mula Semula
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kawalan Terapung (Hanya muncul waktu Skrin Penuh) -->
+    <div id="fs-controls" class="fixed top-4 right-4 z-50 gap-2 items-center">
+        <select id="fs-difficulty" class="bg-white/90 backdrop-blur border border-gray-300 text-gray-800 rounded-md py-2 px-3 shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold" onchange="syncDifficulty(this.value)">
+            <option value="mudah">Mudah (3x3)</option>
+            <option value="sederhana" selected>Sederhana (4x3)</option>
+            <option value="sukar">Sukar (5x4)</option>
+        </select>
+        <button onclick="toggleFullScreen()" class="bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-md transition-colors shadow-md text-sm flex items-center gap-1">
+            <span>✖</span> Kembali
+        </button>
+    </div>
+
+    <!-- Papan Permainan Utama -->
+    <div id="canvas-container" class="flex-grow">
+        <canvas id="gameCanvas"></canvas>
+        <!-- Loading Indicator -->
+        <div id="loading" class="absolute inset-0 flex items-center justify-center bg-white/80 z-40">
+            <span class="text-xl font-semibold text-gray-600 animate-pulse">Memuatkan permainan...</span>
+        </div>
+    </div>
+
+    <!-- Modal Tahniah -->
+    <div id="win-modal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-2xl p-8 max-w-sm w-full mx-4 text-center shadow-2xl transform scale-95 transition-transform duration-300" id="win-modal-content">
+            <div class="text-5xl mb-4">✨</div>
+            <h2 class="text-2xl font-bold text-gray-800 mb-2">Alhamdulillah!</h2>
+            <p class="text-gray-600 mb-6">Majlis Penutupan Program Ihya Ramadan SK Bidor 2026 telah disempurnakan.</p>
+
+            <button onclick="closeWinModal()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition-colors">
+                OK
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Konfigurasi Awal ---
+        const originalImageUrl = 'https://static.vecteezy.com/system/resources/previews/041/389/940/non_2x/realistic-palestine-flag-with-blurry-desert-background-free-vector.jpg';
+        const fallbackImageUrl = 'https://static.vecteezy.com/system/resources/previews/041/389/940/non_2x/realistic-palestine-flag-with-blurry-desert-background-free-vector.jpg';
+        let currentImageUrl = originalImageUrl;
+        let puzzleImage = new Image();
+        
+        // --- Pembolehubah Permainan ---
+        let cols = 4, rows = 3;
+        let tiles = [];
+        let isPlaying = false;
+        let isGameWon = false;
+        let placedCount = 0;
+        let totalPieces = 12;
+        let isPeeking = false;
+
+        // --- Pembolehubah Kanvas ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvas-container');
+        
+        let boardOffsetX = 0, boardOffsetY = 0;
+        let scaledImgWidth = 0, scaledImgHeight = 0;
+        let pw = 0, ph = 0; // Piece width, piece height
+
+        let draggedPiece = null;
+        let dragOffsetX = 0;
+        let dragOffsetY = 0;
+
+        // --- Logik Penyegerakan Kesukaran (Difficulty Sync) ---
+        function syncDifficulty(value) {
+            // Pastikan kedua-dua menu dropdown sentiasa sama
+            document.getElementById('difficulty').value = value;
+            document.getElementById('fs-difficulty').value = value;
+            initGame(); // Mula semula permainan dengan saiz baru
+        }
+
+        // --- Sistem Audio ---
+        let audioCtx;
+        let isAudioUnlocked = false;
+        // Guna fail MP3 untuk sokongan penuh semua peranti (termasuk Safari/iOS)
+        const applauseAudio = new Audio('https://www.myinstants.com/media/sounds/crowd-cheering.mp3');
+        applauseAudio.volume = 1.0;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            // "Unlock" audio pada sentuhan pertama pengguna supaya browser tidak menyekatnya nanti
+            if (!isAudioUnlocked) {
+                applauseAudio.play().then(() => {
+                    applauseAudio.pause();
+                    applauseAudio.currentTime = 0;
+                }).catch(err => console.log("Peringatan Audio Unlock:", err));
+                isAudioUnlocked = true;
+            }
+        }
+
+        function playSnapSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.1);
+            
+            gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function playWinSound() {
+            // Mainkan bunyi tepukan dari fail MP3 yang telah di-unlock
+            applauseAudio.currentTime = 0;
+            applauseAudio.play().catch(e => console.log("Ralat audio kemenangan:", e));
+        }
+
+        // Muatkan Gambar
+        function preloadImage() {
+            document.getElementById('loading').style.display = 'flex';
+            puzzleImage = new Image();
+            puzzleImage.onload = function() {
+                document.getElementById('loading').style.display = 'none';
+                resizeCanvas(); // Setup kanvas berdasarkan saiz skrin
+                initGame();
+                requestAnimationFrame(gameLoop);
+            };
+            puzzleImage.onerror = function() {
+                if (currentImageUrl === originalImageUrl) {
+                    console.log("Gambar asal tiada, guna gambar sandaran...");
+                    currentImageUrl = fallbackImageUrl;
+                    puzzleImage.src = currentImageUrl;
+                } else {
+                    document.getElementById('loading').innerHTML = '<span class="text-red-500">Ralat memuatkan gambar.</span>';
+                }
+            };
+            puzzleImage.src = currentImageUrl;
+        }
+
+        // Pengendali Muat Naik Gambar
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                currentImageUrl = e.target.result;
+                preloadImage();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // --- Logik Bentuk Jigsaw ---
+        
+        // Membina garisan sisi satu kepingan puzzle (termasuk lengkung 'tab')
+        function drawEdge(path, startX, startY, endX, endY, tabDir, t) {
+            if (tabDir === 0) { // Tepi lurus (border)
+                path.lineTo(endX, endY);
+                return;
+            }
+            
+            const mx = (startX + endX) / 2;
+            const my = (startY + endY) / 2;
+            const dx = endX - startX;
+            const dy = endY - startY;
+            const len = Math.sqrt(dx*dx + dy*dy);
+            const nx = dx / len; 
+            const ny = dy / len;
+            
+            // Vektor seranjang (Perpendicular)
+            const px = -ny * tabDir;
+            const py = nx * tabDir;
+
+            const neckWidth = t * 0.35;
+            const bulbWidth = t * 1.3;
+            const bulbHeight = t * 1.2;
+
+            // Mula Leher
+            path.lineTo(mx - nx * neckWidth, my - ny * neckWidth);
+            // Lengkung Kepala Jigsaw (Bulb)
+            path.bezierCurveTo(
+                mx - nx * bulbWidth + px * bulbHeight, my - ny * bulbWidth + py * bulbHeight,
+                mx + nx * bulbWidth + px * bulbHeight, my + ny * bulbWidth + py * bulbHeight,
+                mx + nx * neckWidth, my + ny * neckWidth
+            );
+            // Ke penghujung sisi
+            path.lineTo(endX, endY);
+        }
+
+        // Bina Path2D untuk sekeping puzzle
+        function createJigsawPath(pieceWidth, pieceHeight, edges) {
+            const path = new Path2D();
+            const t = Math.min(pieceWidth, pieceHeight) * 0.25; // Saiz tab relatif
+            
+            path.moveTo(0, 0);
+            drawEdge(path, 0, 0, pieceWidth, 0, edges.top, t);           // Atas
+            drawEdge(path, pieceWidth, 0, pieceWidth, pieceHeight, edges.right, t); // Kanan
+            drawEdge(path, pieceWidth, pieceHeight, 0, pieceHeight, edges.bottom, t); // Bawah
+            drawEdge(path, 0, pieceHeight, 0, 0, edges.left, t);         // Kiri
+            
+            return path;
+        }
+
+        // --- Kelas Kepingan (Piece) ---
+        class Tile {
+            constructor(c, r, edges) {
+                this.c = c;
+                this.r = r;
+                this.edges = edges;
+                this.isLocked = false;
+                this.updateDimensions();
+                
+                // Kedudukan rawak permulaan di sekitar papan
+                this.x = Math.random() * (canvas.width - pw);
+                this.y = Math.random() * (canvas.height - ph);
+            }
+
+            updateDimensions() {
+                this.correctX = boardOffsetX + this.c * pw;
+                this.correctY = boardOffsetY + this.r * ph;
+                this.path = createJigsawPath(pw, ph, this.edges);
+            }
+
+            draw(context) {
+                context.save();
+                context.translate(this.x, this.y);
+                
+                // Kesan bayang jika ditarik
+                if (!this.isLocked && this === draggedPiece) {
+                    context.shadowColor = 'rgba(0,0,0,0.5)';
+                    context.shadowBlur = 10;
+                    context.shadowOffsetX = 5;
+                    context.shadowOffsetY = 5;
+                    // Skala sedikit bila ditarik
+                    context.scale(1.05, 1.05);
+                }
+
+                // Potong bentuk jigsaw
+                context.clip(this.path);
+
+                // Lukis keratan gambar
+                context.drawImage(puzzleImage,
+                    0, 0, puzzleImage.width, puzzleImage.height, // Sumber asal
+                    -this.c * pw, -this.r * ph, scaledImgWidth, scaledImgHeight // Destinasi (skala)
+                );
+
+                context.restore();
+
+                // Garisan sisi
+                context.save();
+                context.translate(this.x, this.y);
+                if (!this.isLocked && this === draggedPiece) context.scale(1.05, 1.05);
+                
+                context.lineWidth = 2;
+                context.strokeStyle = this.isLocked ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.8)';
+                context.stroke(this.path);
+                context.restore();
+            }
+        }
+
+        // --- Logik Utama ---
+        function resizeCanvas() {
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            calculateBoardDimensions();
+            if (isPlaying) {
+                tiles.forEach(t => t.updateDimensions());
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        function calculateBoardDimensions() {
+            // Biarkan sedikit ruang untuk serakkan kepingan (max 70% skrin)
+            const maxBoardWidth = canvas.width * 0.8;
+            const maxBoardHeight = canvas.height * 0.7;
+            
+            const imgRatio = puzzleImage.width / puzzleImage.height;
+            const boardRatio = maxBoardWidth / maxBoardHeight;
+
+            if (imgRatio > boardRatio) {
+                scaledImgWidth = maxBoardWidth;
+                scaledImgHeight = maxBoardWidth / imgRatio;
+            } else {
+                scaledImgHeight = maxBoardHeight;
+                scaledImgWidth = maxBoardHeight * imgRatio;
+            }
+
+            // Letakkan papan di tengah
+            boardOffsetX = (canvas.width - scaledImgWidth) / 2;
+            boardOffsetY = (canvas.height - scaledImgHeight) / 2;
+
+            pw = scaledImgWidth / cols;
+            ph = scaledImgHeight / rows;
+        }
+
+        function initGame() {
+            const diff = document.getElementById('difficulty').value;
+            if (diff === 'mudah') { cols = 3; rows = 3; }
+            else if (diff === 'sederhana') { cols = 4; rows = 3; }
+            else if (diff === 'sukar') { cols = 5; rows = 4; }
+            
+            totalPieces = cols * rows;
+            placedCount = 0;
+            updateProgress();
+            
+            calculateBoardDimensions();
+            generateTiles();
+
+            isPlaying = true;
+            isGameWon = false;
+            hideModal();
+        }
+
+        function generateTiles() {
+            tiles = [];
+            
+            // Jana jenis penyambung (1 = lubang, -1 = kepala, 0 = lurus)
+            const hEdges = Array.from({length: rows - 1}, () => Array.from({length: cols}, () => Math.random() > 0.5 ? 1 : -1));
+            const vEdges = Array.from({length: rows}, () => Array.from({length: cols - 1}, () => Math.random() > 0.5 ? 1 : -1));
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const edges = {
+                        top: r === 0 ? 0 : -hEdges[r-1][c],
+                        right: c === cols - 1 ? 0 : vEdges[r][c],
+                        bottom: r === rows - 1 ? 0 : hEdges[r][c],
+                        left: c === 0 ? 0 : -vEdges[r][c-1]
+                    };
+                    tiles.push(new Tile(c, r, edges));
+                }
+            }
+        }
+
+        // --- Sistem Rendering Animasi ---
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Lukis latar belakang papan (guide)
+            ctx.fillStyle = 'rgba(0,0,0,0.08)';
+            ctx.fillRect(boardOffsetX, boardOffsetY, scaledImgWidth, scaledImgHeight);
+
+            if (isGameWon) {
+                // Jika menang, lukis gambar penuh yang sempurna tanpa garisan puzzle
+                ctx.drawImage(puzzleImage, boardOffsetX, boardOffsetY, scaledImgWidth, scaledImgHeight);
+            } else {
+                if (isPeeking && isPlaying) {
+                    ctx.globalAlpha = 0.4;
+                    ctx.drawImage(puzzleImage, boardOffsetX, boardOffsetY, scaledImgWidth, scaledImgHeight);
+                    ctx.globalAlpha = 1.0;
+                }
+
+                // 1. Lukis kepingan yang dah siap
+                tiles.forEach(t => { if (t.isLocked) t.draw(ctx); });
+                
+                // 2. Lukis kepingan yang belum siap
+                tiles.forEach(t => { if (!t.isLocked && t !== draggedPiece) t.draw(ctx); });
+                
+                // 3. Lukis kepingan yang sedang ditarik di lapisan paling atas
+                if (draggedPiece) draggedPiece.draw(ctx);
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- Interaksi Sentuhan / Tetikus ---
+        function getEventPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        function handlePointerDown(e) {
+            initAudio(); // Aktifkan sistem audio apabila skrin mula disentuh
+            if (!isPlaying) return;
+            const pos = getEventPos(e);
+
+            // Semak dari atas ke bawah (kepingan paling depan)
+            for (let i = tiles.length - 1; i >= 0; i--) {
+                const t = tiles[i];
+                if (t.isLocked) continue;
+
+                if (ctx.isPointInPath(t.path, pos.x - t.x, pos.y - t.y)) {
+                    draggedPiece = t;
+                    dragOffsetX = pos.x - t.x;
+                    dragOffsetY = pos.y - t.y;
+                    
+                    // Alih kepingan ini ke penghujung array supaya render paling atas
+                    tiles.splice(i, 1);
+                    tiles.push(t);
+                    break;
+                }
+            }
+        }
+
+        function handlePointerMove(e) {
+            if (!draggedPiece) return;
+            e.preventDefault(); // Elak scroll skrin
+            const pos = getEventPos(e);
+            draggedPiece.x = pos.x - dragOffsetX;
+            draggedPiece.y = pos.y - dragOffsetY;
+        }
+
+        function handlePointerUp() {
+            if (!draggedPiece) return;
+            
+            // Semak jika kepingan hampir dengan tempat sepatutnya
+            const dist = Math.hypot(draggedPiece.x - draggedPiece.correctX, draggedPiece.y - draggedPiece.correctY);
+            
+            // Threshold cantuman (snap)
+            if (dist < Math.min(pw, ph) * 0.4) {
+                draggedPiece.x = draggedPiece.correctX;
+                draggedPiece.y = draggedPiece.correctY;
+                draggedPiece.isLocked = true;
+                placedCount++;
+                updateProgress();
+                
+                playSnapSound(); // Mainkan bunyi klik/snap
+
+                if (placedCount === totalPieces) {
+                    setTimeout(handleWin, 200);
+                }
+            }
+            draggedPiece = null;
+        }
+
+        canvas.addEventListener('mousedown', handlePointerDown);
+        window.addEventListener('mousemove', handlePointerMove);
+        window.addEventListener('mouseup', handlePointerUp);
+
+        canvas.addEventListener('touchstart', handlePointerDown, {passive: false});
+        window.addEventListener('touchmove', handlePointerMove, {passive: false});
+        window.addEventListener('touchend', handlePointerUp);
+
+        // --- Logik Antaramuka (UI) ---
+        function updateProgress() {
+            document.getElementById('progress-display').textContent = `${placedCount} / ${totalPieces}`;
+        }
+
+        function startPeek() { isPeeking = true; }
+        function stopPeek() { isPeeking = false; }
+
+        function handleWin() {
+            isPlaying = false;
+            isGameWon = true;
+            playWinSound(); // Mainkan bunyi kemenangan
+            
+            const modal = document.getElementById('win-modal');
+            const modalContent = document.getElementById('win-modal-content');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+                modalContent.classList.add('scale-100');
+            }, 10);
+        }
+
+        function hideModal() {
+            const modal = document.getElementById('win-modal');
+            const modalContent = document.getElementById('win-modal-content');
+            modal.classList.add('opacity-0');
+            modalContent.classList.remove('scale-100');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => { modal.classList.add('hidden'); }, 300);
+        }
+
+        function closeWinModal() {
+            hideModal();
+            // Gambar penuh akan terus terpapar. Tekan "Mula Semula" di atas untuk reset.
+        }
+
+        // --- Fungsi Skrin Penuh ---
+        function toggleFullScreen() {
+            const btn = document.getElementById('fs-btn');
+            
+            // Jika dalam mod pseudo-fullscreen (alternatif), keluar dari mod tersebut
+            if (document.body.classList.contains('pseudo-fullscreen')) {
+                document.body.classList.remove('pseudo-fullscreen');
+                btn.innerHTML = '🔲 Skrin Penuh';
+                setTimeout(resizeCanvas, 100);
+                return;
+            }
+
+            if (!document.fullscreenElement) {
+                // Cuba fungsi Skrin Penuh sebenar (jika tidak disekat browser)
+                if (document.documentElement.requestFullscreen) {
+                    document.documentElement.requestFullscreen().catch(err => {
+                        console.log(`Ralat skrin penuh: ${err.message}. Menggunakan mod alternatif.`);
+                        // Guna Fallback jika API disekat (contohnya dalam Preview Box ini)
+                        document.body.classList.add('pseudo-fullscreen');
+                        btn.innerHTML = '🔲 Keluar Skrin Penuh';
+                        setTimeout(resizeCanvas, 100);
+                    });
+                } else {
+                    document.body.classList.add('pseudo-fullscreen');
+                    btn.innerHTML = '🔲 Keluar Skrin Penuh';
+                    setTimeout(resizeCanvas, 100);
+                }
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        // Dengar perubahan status skrin penuh (jika VIP tekan ESC)
+        document.addEventListener('fullscreenchange', () => {
+            const btn = document.getElementById('fs-btn');
+            if (document.fullscreenElement) {
+                btn.innerHTML = '🔲 Keluar Skrin Penuh';
+            } else {
+                btn.innerHTML = '🔲 Skrin Penuh';
+            }
+            setTimeout(resizeCanvas, 100); // Kemaskini saiz kanvas
+        });
+
+        // Mula secara automatik
+        window.onload = preloadImage;
+    </script>
+</body>
+</html>
